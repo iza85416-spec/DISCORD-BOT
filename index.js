@@ -14,7 +14,7 @@ const {
   PermissionsBitField
 } = require('discord.js');
 
-// 1. Render-ийн HTTP сервер (24/7 ажиллахын тулд)
+// 1. Render HTTP Server (24/7 ажиллахын тулд)
 const port = process.env.PORT || 3000;
 http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' });
@@ -23,7 +23,7 @@ http.createServer((req, res) => {
   console.log(`HTTP server running on port ${port}`);
 });
 
-// 2. Discord Bot клиент
+// 2. Discord Bot Client
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
@@ -32,14 +32,13 @@ const client = new Client({
   ]
 });
 
-// Хэрэглэгчийн сонгосон төрлийг түр хадгалах (modal дээр ашиглахад)
 const pendingSelections = new Map();
 
 client.once('ready', () => {
   console.log(`Нэвтэрлээ: ${client.user.tag}`);
 });
 
-// 3. '!ticket-panel' командаар үндсэн Ticket самбарыг илгээх
+// 3. '!ticket-panel' команд
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
@@ -52,8 +51,11 @@ client.on('messageCreate', async (message) => {
       return message.reply('Зөвхөн Админ энэ самбарыг байрлуулах эрхтэй.');
     }
 
+    const BANNER_URL =
+      'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
+
     const panelEmbed = new EmbedBuilder()
-      .setTitle('💠 Дэмжлэг ба Хүсэлтийн Төв')
+      .setTitle('🔹 Дэмжлэг ба Хүсэлтийн Төв')
       .setDescription(
         'Доорх цэснээс өөрийн хүсэлтийн ангиллыг сонгоно уу.\n' +
         'Сонгосны дараа маягтыг бөглөж илгээснээр таны хувийн **Ticket** суваг нээгдэнэ.\n\n' +
@@ -62,8 +64,9 @@ client.on('messageCreate', async (message) => {
         '📊 **Стат / Reset хүсэлт** — Тоглоомын үзүүлэлт засах эсвэл тэглэх хүсэлт\n' +
         '💡 **Санал, гомдол** — Тоглоом болон Discord сервертэй холбоотой санал'
       )
+      .setImage(BANNER_URL)
       .setFooter({ text: 'Нэг хэрэглэгч зөвхөн 1 нээлттэй ticket үүсгэх боломжтой' })
-      .setColor(0x6C47FF);
+      .setColor(0x00D2FF);
 
     const categoryMenu = new StringSelectMenuBuilder()
       .setCustomId('select_ticket_category')
@@ -104,13 +107,11 @@ client.on('messageCreate', async (message) => {
   }
 });
 
-// 4. Select Menu болон Modal Form-ын үйлдлүүд
+// 4. Interaction Handling (Select Menu, Modal, Buttons)
 client.on('interactionCreate', async (interaction) => {
-  // А. Үндсэн хүсэлтийн төрөл сонгох үед
   if (interaction.isStringSelectMenu() && interaction.customId === 'select_ticket_category') {
     const selected = interaction.values[0];
 
-    // Нээлттэй ticket байгаа эсэхийг урьдчилан шалгах
     const baseName = `ticket-${interaction.user.username.toLowerCase().replace(/[^a-z0-9]/g, '')}`;
     const existingTicket = interaction.guild.channels.cache.find((ch) =>
       ch.name.startsWith(baseName)
@@ -123,7 +124,6 @@ client.on('interactionCreate', async (interaction) => {
       });
     }
 
-    // Хэрэв "Эрх авах хүсэлт" сонгосон бол эхлээд түвшин/багц сонгуулна
     if (selected === 'admin') {
       const tierMenu = new StringSelectMenuBuilder()
         .setCustomId('select_admin_tier')
@@ -158,7 +158,6 @@ client.on('interactionCreate', async (interaction) => {
       });
     }
 
-    // Бусад төрөл бол шууд маягт (Modal) нээнэ
     const categoryTitles = {
       unban: '🔓 BAN ЦУЦЛАХ МАЯГТ',
       stats: '📊 EXP/KD/RESET МАЯГТ',
@@ -174,7 +173,6 @@ client.on('interactionCreate', async (interaction) => {
     return interaction.showModal(modal);
   }
 
-  // Б. Эрхийн төрөл сонгосны дараа маягт (Modal) нээх
   if (interaction.isStringSelectMenu() && interaction.customId === 'select_admin_tier') {
     const tierValue = interaction.values[0];
 
@@ -187,7 +185,6 @@ client.on('interactionCreate', async (interaction) => {
     return interaction.showModal(modal);
   }
 
-  // В. Маягт илгээх (Modal Submit) үед хувийн Ticket суваг үүсгэх
   if (interaction.isModalSubmit() && interaction.customId === 'ticket_modal_submit') {
     await interaction.deferReply({ ephemeral: true });
 
@@ -246,7 +243,7 @@ client.on('interactionCreate', async (interaction) => {
         { name: 'Steam профайл холбоос', value: steamLink || '—', inline: false },
         { name: 'Facebook эсвэл Instagram холбоос', value: socialLink || '—', inline: false }
       )
-      .setColor(0x5865F2)
+      .setColor(0x00D2FF)
       .setTimestamp();
 
     const closeButtonRow = new ActionRowBuilder().addComponents(
@@ -267,7 +264,6 @@ client.on('interactionCreate', async (interaction) => {
     });
   }
 
-  // Г. Ticket хаах товч дарах үед
   if (interaction.isButton() && interaction.customId === 'close_ticket_channel') {
     await interaction.reply('🔒 Энэ Ticket суваг 3 секундийн дараа устгагдана...');
     setTimeout(() => {
@@ -276,7 +272,6 @@ client.on('interactionCreate', async (interaction) => {
   }
 });
 
-// Маягт (Modal) угсрах туслах функц
 function buildTicketModal(customId, title) {
   const modal = new ModalBuilder()
     .setCustomId(customId)
