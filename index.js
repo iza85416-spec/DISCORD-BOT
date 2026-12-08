@@ -34,12 +34,13 @@ const client = new Client({
   ]
 });
 
-// Сувгийн ID болон Зургийн тохиргоо
+// Сувгийн ID, Auto Role болон Зургийн тохиргоо
 const WELCOME_CHANNEL_ID = '1579476166090162246';
 const RULES_CHANNEL_ID = '1579474048730136677';
 const TICKET_CHANNEL_ID = '1579487391289319574';
 const FIND_CLAN_CHANNEL_ID = '1579491063654129664';
 const CREATE_VOICE_CHANNEL_ID = '1579783208118259783';
+const AUTO_ROLE_NAME = 'Member';
 
 const WELCOME_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579486885456248883/1579767549086928936/1796698903145.jpg?ex=6b1908ae&is=6b17b72e&hm=8ed244be4143feda00a0c83ae26fc93e67aa2172f0f76bd05cdb740884448e03&';
@@ -613,9 +614,21 @@ function buildTicketModal(customId, title) {
   return modal;
 }
 
-// 6. Welcome систем (Шинэ гишүүн орж ирэхэд)
+// 6. Welcome & Auto Role систем (Шинэ гишүүн орж ирэхэд)
 client.on('guildMemberAdd', async (member) => {
   try {
+    // 🎖️ Auto Role ("Member" нэрээр хайж өгөх)
+    if (AUTO_ROLE_NAME) {
+      const role = member.guild.roles.cache.find(
+        (r) => r.name.toLowerCase() === AUTO_ROLE_NAME.toLowerCase()
+      );
+      if (role) {
+        await member.roles.add(role).catch((err) => {
+          console.error('Auto role өгөхөд алдаа:', err);
+        });
+      }
+    }
+
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
     if (!channel) return;
 
