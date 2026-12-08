@@ -39,9 +39,7 @@ const WELCOME_CHANNEL_ID = '1579476166090162246';
 const RULES_CHANNEL_ID = '1579474048730136677';
 const TICKET_CHANNEL_ID = '1579487391289319574';
 const FIND_CLAN_CHANNEL_ID = '1579491063654129664';
-
-// Хэрэв бэлэн "Create Voice" сувгийн ID байвал энд тавина; хоосон байвал !setup-vc командаар үүсгэнэ
-let CREATE_VOICE_CHANNEL_ID = '';
+const CREATE_VOICE_CHANNEL_ID = '1579783208118259783';
 
 const WELCOME_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579486885456248883/1579767549086928936/1796698903145.jpg?ex=6b1908ae&is=6b17b72e&hm=8ed244be4143feda00a0c83ae26fc93e67aa2172f0f76bd05cdb740884448e03&';
@@ -57,35 +55,12 @@ client.once('ready', () => {
   console.log(`Нэвтэрлээ: ${client.user.tag}`);
 });
 
-// 3. Командууд (!ping, !ticket-panel, !setup-vc)
+// 3. Командууд (!ping, !ticket-panel)
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
   if (message.content === '!ping') {
     return message.reply('Pong! Бот идэвхтэй ажиллаж байна.');
-  }
-
-  // 🔊 Create Voice суваг бэлдэх команд
-  if (message.content === '!setup-vc') {
-    if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
-      return message.reply('Зөвхөн Админ энэ командыг ашиглах эрхтэй.');
-    }
-
-    try {
-      const vc = await message.guild.channels.create({
-        name: '➕ Create Voice',
-        type: ChannelType.GuildVoice,
-        parent: message.channel.parentId || null
-      });
-      CREATE_VOICE_CHANNEL_ID = vc.id;
-      return message.reply(
-        `✅ Үүслээ: ${vc}\n` +
-        `Сувгийн ID: \`${vc.id}\` (Бот дахин асах үед хадгалагдахын тулд кодын \`CREATE_VOICE_CHANNEL_ID\` хэсэгт энэ ID-г хуулж тавиарай).`
-      );
-    } catch (err) {
-      console.error('Create voice үүсгэхэд алдаа:', err);
-      return message.reply('❌ Voice суваг үүсгэж чадсангүй. Бот-д `Manage Channels` эрх байгаа эсэхийг шалгана уу.');
-    }
   }
 
   // 🎫 Ticket самбар
@@ -187,7 +162,7 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
         .setTitle('🎛️ Voice Өрөөний Удирдлага')
         .setDescription(
           `Эзэмшигч: ${member}\n` +
-          'Доорх товчоор өрөөнийхөө **нэр** болон **хүний тоог (хязгаар)** шууд өөрчилж болно.\n' +
+          'Зөвхөн өрөө үүсгэсэн эзэн доорх товчоор өрөөний **нэр**, **хүний тоо**, мөн өрөөнд байгаа **хүнийг гаргах** үйлдлийг хийнэ.\n' +
           '*(Хүн байхгүй болоход өрөө автоматаар устна.)*'
         )
         .setColor(0x00D2FF);
@@ -200,7 +175,11 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
         new ButtonBuilder()
           .setCustomId(`vc_limit_${createdVc.id}`)
           .setLabel('👥 Хүний тоо')
-          .setStyle(ButtonStyle.Secondary)
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId(`vc_kick_${createdVc.id}`)
+          .setLabel('👢 Хүн гаргах')
+          .setStyle(ButtonStyle.Danger)
       );
 
       await createdVc.send({
@@ -226,30 +205,50 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
   }
 });
 
+// Helper: Зөвхөн өрөө үүсгэсэн эзэн эсвэл Админ эсэхийг шалгах
+function canManageTempVoice(interaction, channelId) {
+  const ownerId = tempVoiceChannels.get(channelId);
+  const isOwner = ownerId === interaction.user.id;
+  const isAdmin = interaction.member.permissions.has(PermissionsBitField.Flags.Administrator);
+  return isOwner || isAdmin;
+}
+
 // 5. Interaction Handling (Voice Controls + Ticket System)
 client.on('interactionCreate', async (interaction) => {
   // 🎛️ Voice өрөөний товчлуурууд
-  if (interaction.isButton() && (interaction.customId.startsWith('vc_rename_') || interaction.customId.startsWith('vc_limit_'))) {
-    const isRename = interaction.customId.startsWith('vc_rename_');
-    const channelId = interaction.customId.replace(isRename ? 'vc_rename_' : 'vc_limit_', '');
-    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
+  if (
+    interaction.isButton() &&
+    (interaction.customId.startsWith('vc_rename_') ||
+      interaction.customId.startsWith('vc_limit_') ||
+      interaction.customId.startsWith('vc_kick_'))
+  ) {
+    let actionType = 'rename';
+    let channelId = '';
 
+    if (interaction.customId.startsWith('vc_rename_')) {
+      actionType = 'rename';
+      channelId = interaction.customId.replace('vc_rename_', '');
+    } else if (interaction.customId.startsWith('vc_limit_')) {
+      actionType = 'limit';
+      channelId = interaction.customId.replace('vc_limit_', '');
+    } else if (interaction.customId.startsWith('vc_kick_')) {
+      actionType = 'kick';
+      channelId = interaction.customId.replace('vc_kick_', '');
+    }
+
+    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
     if (!vc) {
       return interaction.reply({ content: '❌ Энэ voice суваг аль хэдийн устсан байна.', ephemeral: true });
     }
 
-    const ownerId = tempVoiceChannels.get(channelId);
-    const isOwner = ownerId === interaction.user.id;
-    const isAdmin = interaction.member.permissions.has(PermissionsBitField.Flags.Administrator);
-
-    if (!isOwner && !isAdmin) {
+    if (!canManageTempVoice(interaction, channelId)) {
       return interaction.reply({
-        content: '❌ Зөвхөн өрөө үүсгэсэн хэрэглэгч сувгийг удирдана.',
+        content: '❌ Зөвхөн энэ өрөөг нээсэн хүн удирдах эрхтэй.',
         ephemeral: true
       });
     }
 
-    if (isRename) {
+    if (actionType === 'rename') {
       const modal = new ModalBuilder()
         .setCustomId(`vc_modal_rename_${channelId}`)
         .setTitle('Voice сувгийн нэр солих');
@@ -264,7 +263,9 @@ client.on('interactionCreate', async (interaction) => {
 
       modal.addComponents(new ActionRowBuilder().addComponents(nameInput));
       return interaction.showModal(modal);
-    } else {
+    }
+
+    if (actionType === 'limit') {
       const modal = new ModalBuilder()
         .setCustomId(`vc_modal_limit_${channelId}`)
         .setTitle('Хүний тооны хязгаар тохируулах');
@@ -280,6 +281,76 @@ client.on('interactionCreate', async (interaction) => {
       modal.addComponents(new ActionRowBuilder().addComponents(limitInput));
       return interaction.showModal(modal);
     }
+
+    if (actionType === 'kick') {
+      const targets = vc.members.filter((m) => m.id !== interaction.user.id && !m.user.bot);
+
+      if (targets.size === 0) {
+        return interaction.reply({
+          content: 'ℹ️ Өрөөнд өөр гаргах хүн алга байна.',
+          ephemeral: true
+        });
+      }
+
+      const options = targets.first(25).map((m) => ({
+        label: m.user.username.slice(0, 100),
+        description: `ID: ${m.id}`,
+        value: m.id
+      }));
+
+      const kickMenu = new StringSelectMenuBuilder()
+        .setCustomId(`vc_select_kick_${channelId}`)
+        .setPlaceholder('Өрөөнөөс гаргах хүнийг сонгоно уу...')
+        .addOptions(options);
+
+      const kickRow = new ActionRowBuilder().addComponents(kickMenu);
+
+      return interaction.reply({
+        content: 'Өрөөнөөс гаргах хэрэглэгчийг сонгоно уу:',
+        components: [kickRow],
+        ephemeral: true
+      });
+    }
+  }
+
+  // 👢 Voice өрөөнөөс хүн гаргах Select Menu
+  if (interaction.isStringSelectMenu() && interaction.customId.startsWith('vc_select_kick_')) {
+    const channelId = interaction.customId.replace('vc_select_kick_', '');
+    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
+    if (!vc) {
+      return interaction.reply({ content: '❌ Суваг олдсонгүй.', ephemeral: true });
+    }
+
+    if (!canManageTempVoice(interaction, channelId)) {
+      return interaction.reply({
+        content: '❌ Зөвхөн энэ өрөөг нээсэн хүн удирдах эрхтэй.',
+        ephemeral: true
+      });
+    }
+
+    const targetId = interaction.values[0];
+    const targetMember = await interaction.guild.members.fetch(targetId).catch(() => null);
+
+    if (!targetMember || targetMember.voice.channelId !== vc.id) {
+      return interaction.reply({
+        content: 'ℹ️ Сонгосон хэрэглэгч энэ voice сувагт байхгүй байна.',
+        ephemeral: true
+      });
+    }
+
+    try {
+      await targetMember.voice.disconnect('Voice өрөөний эзэн өрөөнөөс гаргав.');
+      return interaction.reply({
+        content: `✅ **${targetMember.user.username}** voice өрөөнөөс гарлаа.`,
+        ephemeral: true
+      });
+    } catch (err) {
+      console.error('Voice kick алдаа:', err);
+      return interaction.reply({
+        content: '❌ Хэрэглэгчийг гаргаж чадсангүй. Бот-д `Move Members` эрх байгаа эсэхийг шалгана уу.',
+        ephemeral: true
+      });
+    }
   }
 
   // 🎛️ Voice Modal илгээгдэх үед
@@ -287,6 +358,13 @@ client.on('interactionCreate', async (interaction) => {
     const channelId = interaction.customId.replace('vc_modal_rename_', '');
     const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
     if (!vc) return interaction.reply({ content: '❌ Суваг олдсонгүй.', ephemeral: true });
+
+    if (!canManageTempVoice(interaction, channelId)) {
+      return interaction.reply({
+        content: '❌ Зөвхөн энэ өрөөг нээсэн хүн удирдах эрхтэй.',
+        ephemeral: true
+      });
+    }
 
     const newName = interaction.fields.getTextInputValue('vc_new_name').trim();
     await vc.setName(newName);
@@ -297,6 +375,13 @@ client.on('interactionCreate', async (interaction) => {
     const channelId = interaction.customId.replace('vc_modal_limit_', '');
     const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
     if (!vc) return interaction.reply({ content: '❌ Суваг олдсонгүй.', ephemeral: true });
+
+    if (!canManageTempVoice(interaction, channelId)) {
+      return interaction.reply({
+        content: '❌ Зөвхөн энэ өрөөг нээсэн хүн удирдах эрхтэй.',
+        ephemeral: true
+      });
+    }
 
     const rawLimit = interaction.fields.getTextInputValue('vc_new_limit').trim();
     const parsedLimit = Number(rawLimit);
