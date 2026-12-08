@@ -27,10 +27,23 @@ http.createServer((req, res) => {
 const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent
   ]
 });
+
+// Сувгийн ID болон Зургийн тохиргоо
+const WELCOME_CHANNEL_ID = '1579476166090162246';
+const RULES_CHANNEL_ID = '1579474048730136677';
+const TICKET_CHANNEL_ID = '1579487391289319574';
+const FIND_CLAN_CHANNEL_ID = '1579491063654129664';
+
+const WELCOME_BANNER_URL =
+  'https://cdn.discordapp.com/attachments/1579486885456248883/1579767549086928936/1796698903145.jpg?ex=6b1908ae&is=6b17b72e&hm=8ed244be4143feda00a0c83ae26fc93e67aa2172f0f76bd05cdb740884448e03&';
+
+const TICKET_BANNER_URL =
+  'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
 
 const pendingSelections = new Map();
 
@@ -38,7 +51,7 @@ client.once('ready', () => {
   console.log(`Нэвтэрлээ: ${client.user.tag}`);
 });
 
-// 3. '!ticket-panel' команд
+// 3. Командууд (!ping, !ticket-panel)
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
@@ -51,9 +64,6 @@ client.on('messageCreate', async (message) => {
       return message.reply('Зөвхөн Админ энэ самбарыг байрлуулах эрхтэй.');
     }
 
-    const BANNER_URL =
-      'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
-
     const panelEmbed = new EmbedBuilder()
       .setTitle('🔹 Дэмжлэг ба Хүсэлтийн Төв')
       .setDescription(
@@ -64,7 +74,7 @@ client.on('messageCreate', async (message) => {
         '📊 **Стат / Reset хүсэлт** — Тоглоомын үзүүлэлт засах эсвэл тэглэх хүсэлт\n' +
         '💡 **Санал, гомдол** — Тоглоом болон Discord сервертэй холбоотой санал'
       )
-      .setImage(BANNER_URL)
+      .setImage(TICKET_BANNER_URL)
       .setFooter({ text: 'Нэг хэрэглэгч зөвхөн 1 нээлттэй ticket үүсгэх боломжтой' })
       .setColor(0x00D2FF);
 
@@ -107,7 +117,7 @@ client.on('messageCreate', async (message) => {
   }
 });
 
-// 4. Interaction Handling (Select Menu, Modal, Buttons)
+// 4. Ticket Interaction Handling
 client.on('interactionCreate', async (interaction) => {
   if (interaction.isStringSelectMenu() && interaction.customId === 'select_ticket_category') {
     const selected = interaction.values[0];
@@ -322,5 +332,54 @@ function buildTicketModal(customId, title) {
 
   return modal;
 }
+
+// 5. Welcome систем (Шинэ гишүүн орж ирэхэд)
+client.on('guildMemberAdd', async (member) => {
+  try {
+    const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
+    if (!channel) return;
+
+    const welcomeEmbed = new EmbedBuilder()
+      .setAuthor({
+        name: member.guild.name,
+        iconURL: member.guild.iconURL({ dynamic: true }) || undefined
+      })
+      .setTitle(`${member.user.username}, тавтай морил!`)
+      .setDescription(
+        '**DRAX** community-д нэгдсэнд баярлалаа.\n\n' +
+        `• **Дүрэм:** <#${RULES_CHANNEL_ID}>\n` +
+        `• **Клан олох:** <#${FIND_CLAN_CHANNEL_ID}>\n` +
+        `• **Тусламж:** <#${TICKET_CHANNEL_ID}>`
+      )
+      .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
+      .setImage(WELCOME_BANNER_URL)
+      .setColor(0x00D2FF)
+      .setFooter({ text: `Гишүүн #${member.guild.memberCount}` })
+      .setTimestamp();
+
+    const buttonsRow = new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setLabel('Ticket')
+        .setStyle(ButtonStyle.Link)
+        .setURL(`https://discord.com/channels/${member.guild.id}/${TICKET_CHANNEL_ID}`),
+      new ButtonBuilder()
+        .setLabel('Rules')
+        .setStyle(ButtonStyle.Link)
+        .setURL(`https://discord.com/channels/${member.guild.id}/${RULES_CHANNEL_ID}`),
+      new ButtonBuilder()
+        .setLabel('Find Clan')
+        .setStyle(ButtonStyle.Link)
+        .setURL(`https://discord.com/channels/${member.guild.id}/${FIND_CLAN_CHANNEL_ID}`)
+    );
+
+    await channel.send({
+      content: `${member}`,
+      embeds: [welcomeEmbed],
+      components: [buttonsRow]
+    });
+  } catch (err) {
+    console.error('Welcome илгээхэд алдаа гарлаа:', err);
+  }
+});
 
 client.login(process.env.DISCORD_TOKEN);
