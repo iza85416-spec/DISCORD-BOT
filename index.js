@@ -29,7 +29,8 @@ const client = new Client({
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
-    GatewayIntentBits.MessageContent
+    GatewayIntentBits.MessageContent,
+    GatewayIntentBits.GuildVoiceStates
   ]
 });
 
@@ -39,6 +40,9 @@ const RULES_CHANNEL_ID = '1579474048730136677';
 const TICKET_CHANNEL_ID = '1579487391289319574';
 const FIND_CLAN_CHANNEL_ID = '1579491063654129664';
 
+// Хэрэв бэлэн "Create Voice" сувгийн ID байвал энд тавина; хоосон байвал !setup-vc командаар үүсгэнэ
+let CREATE_VOICE_CHANNEL_ID = '';
+
 const WELCOME_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579486885456248883/1579767549086928936/1796698903145.jpg?ex=6b1908ae&is=6b17b72e&hm=8ed244be4143feda00a0c83ae26fc93e67aa2172f0f76bd05cdb740884448e03&';
 
@@ -46,12 +50,14 @@ const TICKET_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
 
 const pendingSelections = new Map();
+// tempVoiceChannels: voiceChannelId -> ownerUserId
+const tempVoiceChannels = new Map();
 
 client.once('ready', () => {
   console.log(`Нэвтэрлээ: ${client.user.tag}`);
 });
 
-// 3. Командууд (!ping, !ticket-panel)
+// 3. Командууд (!ping, !ticket-panel, !setup-vc)
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
@@ -59,6 +65,30 @@ client.on('messageCreate', async (message) => {
     return message.reply('Pong! Бот идэвхтэй ажиллаж байна.');
   }
 
+  // 🔊 Create Voice суваг бэлдэх команд
+  if (message.content === '!setup-vc') {
+    if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
+      return message.reply('Зөвхөн Админ энэ командыг ашиглах эрхтэй.');
+    }
+
+    try {
+      const vc = await message.guild.channels.create({
+        name: '➕ Create Voice',
+        type: ChannelType.GuildVoice,
+        parent: message.channel.parentId || null
+      });
+      CREATE_VOICE_CHANNEL_ID = vc.id;
+      return message.reply(
+        `✅ Үүслээ: ${vc}\n` +
+        `Сувгийн ID: \`${vc.id}\` (Бот дахин асах үед хадгалагдахын тулд кодын \`CREATE_VOICE_CHANNEL_ID\` хэсэгт энэ ID-г хуулж тавиарай).`
+      );
+    } catch (err) {
+      console.error('Create voice үүсгэхэд алдаа:', err);
+      return message.reply('❌ Voice суваг үүсгэж чадсангүй. Бот-д `Manage Channels` эрх байгаа эсэхийг шалгана уу.');
+    }
+  }
+
+  // 🎫 Ticket самбар
   if (message.content === '!ticket-panel') {
     if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
       return message.reply('Зөвхөн Админ энэ самбарыг байрлуулах эрхтэй.');
@@ -117,8 +147,173 @@ client.on('messageCreate', async (message) => {
   }
 });
 
-// 4. Ticket Interaction Handling
+// 4. Join-to-Create Voice & Auto-Delete
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  try {
+    // А. Шинэ voice суваг үүсгэх
+    if (
+      CREATE_VOICE_CHANNEL_ID &&
+      newState.channelId === CREATE_VOICE_CHANNEL_ID &&
+      oldState.channelId !== CREATE_VOICE_CHANNEL_ID
+    ) {
+      const member = newState.member;
+      if (!member || member.user.bot) return;
+
+      const guild = newState.guild;
+      const creatorChannel = newState.channel;
+
+      const createdVc = await guild.channels.create({
+        name: `🔊 ${member.user.username}-ийн өрөө`,
+        type: ChannelType.GuildVoice,
+        parent: creatorChannel?.parentId || null,
+        userLimit: 0,
+        permissionOverwrites: [
+          {
+            id: member.id,
+            allow: [
+              PermissionsBitField.Flags.Connect,
+              PermissionsBitField.Flags.Speak,
+              PermissionsBitField.Flags.ManageChannels,
+              PermissionsBitField.Flags.MoveMembers
+            ]
+          }
+        ]
+      });
+
+      tempVoiceChannels.set(createdVc.id, member.id);
+      await member.voice.setChannel(createdVc);
+
+      const controlEmbed = new EmbedBuilder()
+        .setTitle('🎛️ Voice Өрөөний Удирдлага')
+        .setDescription(
+          `Эзэмшигч: ${member}\n` +
+          'Доорх товчоор өрөөнийхөө **нэр** болон **хүний тоог (хязгаар)** шууд өөрчилж болно.\n' +
+          '*(Хүн байхгүй болоход өрөө автоматаар устна.)*'
+        )
+        .setColor(0x00D2FF);
+
+      const controlRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`vc_rename_${createdVc.id}`)
+          .setLabel('✏️ Нэр солих')
+          .setStyle(ButtonStyle.Primary),
+        new ButtonBuilder()
+          .setCustomId(`vc_limit_${createdVc.id}`)
+          .setLabel('👥 Хүний тоо')
+          .setStyle(ButtonStyle.Secondary)
+      );
+
+      await createdVc.send({
+        content: `${member}`,
+        embeds: [controlEmbed],
+        components: [controlRow]
+      }).catch(() => {});
+    }
+
+    // Б. Хүн гарах үед хоосон болсон түр зуурын voice сувгийг устгах
+    if (oldState.channelId && oldState.channelId !== newState.channelId) {
+      const leftChannelId = oldState.channelId;
+      if (tempVoiceChannels.has(leftChannelId)) {
+        const vc = await oldState.guild.channels.fetch(leftChannelId).catch(() => null);
+        if (vc && vc.members.size === 0) {
+          tempVoiceChannels.delete(leftChannelId);
+          await vc.delete().catch(() => {});
+        }
+      }
+    }
+  } catch (err) {
+    console.error('voiceStateUpdate алдаа:', err);
+  }
+});
+
+// 5. Interaction Handling (Voice Controls + Ticket System)
 client.on('interactionCreate', async (interaction) => {
+  // 🎛️ Voice өрөөний товчлуурууд
+  if (interaction.isButton() && (interaction.customId.startsWith('vc_rename_') || interaction.customId.startsWith('vc_limit_'))) {
+    const isRename = interaction.customId.startsWith('vc_rename_');
+    const channelId = interaction.customId.replace(isRename ? 'vc_rename_' : 'vc_limit_', '');
+    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
+
+    if (!vc) {
+      return interaction.reply({ content: '❌ Энэ voice суваг аль хэдийн устсан байна.', ephemeral: true });
+    }
+
+    const ownerId = tempVoiceChannels.get(channelId);
+    const isOwner = ownerId === interaction.user.id;
+    const isAdmin = interaction.member.permissions.has(PermissionsBitField.Flags.Administrator);
+
+    if (!isOwner && !isAdmin) {
+      return interaction.reply({
+        content: '❌ Зөвхөн өрөө үүсгэсэн хэрэглэгч сувгийг удирдана.',
+        ephemeral: true
+      });
+    }
+
+    if (isRename) {
+      const modal = new ModalBuilder()
+        .setCustomId(`vc_modal_rename_${channelId}`)
+        .setTitle('Voice сувгийн нэр солих');
+
+      const nameInput = new TextInputBuilder()
+        .setCustomId('vc_new_name')
+        .setLabel('Шинэ сувгийн нэр *')
+        .setPlaceholder('Жишээ нь: Ranked Squad эсвэл Chill')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(90)
+        .setRequired(true);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(nameInput));
+      return interaction.showModal(modal);
+    } else {
+      const modal = new ModalBuilder()
+        .setCustomId(`vc_modal_limit_${channelId}`)
+        .setTitle('Хүний тооны хязгаар тохируулах');
+
+      const limitInput = new TextInputBuilder()
+        .setCustomId('vc_new_limit')
+        .setLabel('Хамгийн их хүний тоо (0 = хязгааргүй) *')
+        .setPlaceholder('0 - 99 хооронд тоо бичнэ үү (жишээ нь: 5)')
+        .setStyle(TextInputStyle.Short)
+        .setMaxLength(2)
+        .setRequired(true);
+
+      modal.addComponents(new ActionRowBuilder().addComponents(limitInput));
+      return interaction.showModal(modal);
+    }
+  }
+
+  // 🎛️ Voice Modal илгээгдэх үед
+  if (interaction.isModalSubmit() && interaction.customId.startsWith('vc_modal_rename_')) {
+    const channelId = interaction.customId.replace('vc_modal_rename_', '');
+    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
+    if (!vc) return interaction.reply({ content: '❌ Суваг олдсонгүй.', ephemeral: true });
+
+    const newName = interaction.fields.getTextInputValue('vc_new_name').trim();
+    await vc.setName(newName);
+    return interaction.reply({ content: `✅ Сувгийн нэр **${newName}** болж өөрчлөгдлөө.`, ephemeral: true });
+  }
+
+  if (interaction.isModalSubmit() && interaction.customId.startsWith('vc_modal_limit_')) {
+    const channelId = interaction.customId.replace('vc_modal_limit_', '');
+    const vc = await interaction.guild.channels.fetch(channelId).catch(() => null);
+    if (!vc) return interaction.reply({ content: '❌ Суваг олдсонгүй.', ephemeral: true });
+
+    const rawLimit = interaction.fields.getTextInputValue('vc_new_limit').trim();
+    const parsedLimit = Number(rawLimit);
+
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 0 || parsedLimit > 99) {
+      return interaction.reply({
+        content: '❌ Зөвхөн `0`-ээс `99` хоорондох бүхэл тоо оруулна уу (`0` нь хязгааргүй).',
+        ephemeral: true
+      });
+    }
+
+    await vc.setUserLimit(parsedLimit);
+    const statusText = parsedLimit === 0 ? 'Хязгааргүй (0)' : `${parsedLimit} хүн`;
+    return interaction.reply({ content: `✅ Хүний тооны хязгаар **${statusText}** боллоо.`, ephemeral: true });
+  }
+
+  // 🎫 Ticket Select Menu & Modal
   if (interaction.isStringSelectMenu() && interaction.customId === 'select_ticket_category') {
     const selected = interaction.values[0];
 
@@ -333,7 +528,7 @@ function buildTicketModal(customId, title) {
   return modal;
 }
 
-// 5. Welcome систем (Шинэ гишүүн орж ирэхэд)
+// 6. Welcome систем (Шинэ гишүүн орж ирэхэд)
 client.on('guildMemberAdd', async (member) => {
   try {
     const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
