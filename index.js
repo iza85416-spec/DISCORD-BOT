@@ -30,7 +30,8 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent,
-    GatewayIntentBits.GuildVoiceStates
+    GatewayIntentBits.GuildVoiceStates,
+    GatewayIntentBits.GuildInvites
   ]
 });
 
@@ -40,6 +41,8 @@ const RULES_CHANNEL_ID = '1579474048730136677';
 const TICKET_CHANNEL_ID = '1579487391289319574';
 const FIND_CLAN_CHANNEL_ID = '1579491063654129664';
 const CREATE_VOICE_CHANNEL_ID = '1579783208118259783';
+const INVITES_CHANNEL_ID = '1580038106332270782';
+
 const AUTO_ROLE_NAME = 'Member';
 
 const WELCOME_BANNER_URL =
@@ -48,12 +51,45 @@ const WELCOME_BANNER_URL =
 const TICKET_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
 
+const INVITE_BANNER_URL = WELCOME_BANNER_URL;
+
 const pendingSelections = new Map();
 // tempVoiceChannels: voiceChannelId -> ownerUserId
 const tempVoiceChannels = new Map();
+// invitesCache: guildId -> Map(code -> { uses, inviterId })
+const invitesCache = new Map();
 
-client.once('ready', () => {
+async function cacheGuildInvites(guild) {
+  try {
+    const fetchedInvites = await guild.invites.fetch();
+    const map = new Map();
+    fetchedInvites.forEach((inv) => {
+      map.set(inv.code, {
+        uses: inv.uses || 0,
+        inviterId: inv.inviter ? inv.inviter.id : null
+      });
+    });
+    invitesCache.set(guild.id, map);
+  } catch (err) {
+    console.error(`Invite жагсаалт татахад алдаа (${guild.name}):`, err.message);
+  }
+}
+
+client.once('ready', async () => {
   console.log(`Нэвтэрлээ: ${client.user.tag}`);
+  for (const [, guild] of client.guilds.cache) {
+    await cacheGuildInvites(guild);
+  }
+});
+
+client.on('inviteCreate', async (invite) => {
+  if (!invite.guild) return;
+  await cacheGuildInvites(invite.guild);
+});
+
+client.on('inviteDelete', async (invite) => {
+  if (!invite.guild) return;
+  await cacheGuildInvites(invite.guild);
 });
 
 // 3. Командууд (!ping, !ticket-panel)
@@ -614,7 +650,7 @@ function buildTicketModal(customId, title) {
   return modal;
 }
 
-// 6. Welcome & Auto Role систем (Шинэ гишүүн орж ирэхэд)
+// 6. Welcome, Auto Role & Invite Tracker (Шинэ гишүүн орж ирэхэд)
 client.on('guildMemberAdd', async (member) => {
   try {
     // 🎖️ Auto Role ("Member" нэрээр хайж өгөх)
@@ -629,8 +665,75 @@ client.on('guildMemberAdd', async (member) => {
       }
     }
 
-    const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
-    if (!channel) return;
+    // 📨 Invite хэн урьсныг тодорхойлох
+    let inviterUser = null;
+    let inviterTotalUses = null;
+
+    try {
+      const oldInvites = invitesCache.get(member.guild.id) || new Map();
+      const currentInvites = await member.guild.invites.fetch();
+
+      let usedInvite = null;
+      currentInvites.forEach((inv) => {
+        const prev = oldInvites.get(inv.code);
+        const prevUses = prev ? prev.uses : 0;
+        if ((inv.uses || 0) > prevUses && !usedInvite) {
+          usedInvite = inv;
+        }
+      });
+
+      // Cache-ийг шинэчлэх
+      const updatedMap = new Map();
+      currentInvites.forEach((inv) => {
+        updatedMap.set(inv.code, {
+          uses: inv.uses || 0,
+          inviterId: inv.inviter ? inv.inviter.id : null
+        });
+      });
+      invitesCache.set(member.guild.id, updatedMap);
+
+      if (usedInvite && usedInvite.inviter) {
+        inviterUser = usedInvite.inviter;
+        let total = 0;
+        currentInvites.forEach((inv) => {
+          if (inv.inviter && inv.inviter.id === inviterUser.id) {
+            total += inv.uses || 0;
+          }
+        });
+        inviterTotalUses = total;
+      }
+    } catch (invErr) {
+      console.error('Invite шалгахад алдаа:', invErr.message);
+    }
+
+    const totalMembers = member.guild.memberCount;
+
+    // 📨 Invite Tracker мессеж илгээх
+    const inviteTargetChannelId = INVITES_CHANNEL_ID || WELCOME_CHANNEL_ID;
+    const inviteChannel = await member.guild.channels.fetch(inviteTargetChannelId).catch(() => null);
+    if (inviteChannel) {
+      const inviteEmbed = new EmbedBuilder()
+        .setAuthor({
+          name: `${member.guild.name.toUpperCase()} | INVITE TRACKER`,
+          iconURL: member.guild.iconURL({ dynamic: true }) || undefined
+        })
+        .setDescription(
+          `**Шинэ гишүүн:** ${member}\n\n` +
+          `**Таныг урьсан:** ${inviterUser ? `${inviterUser}` : '`Тодорхойгүй`'}\n\n` +
+          `**Нийт урьсан хүн:** ${inviterTotalUses !== null ? `\`${inviterTotalUses}\`` : '`Тодорхойгүй`'}\n\n` +
+          `**Серверийн нийт гишүүн:** \`${totalMembers}\``
+        )
+        .setImage(INVITE_BANNER_URL)
+        .setColor(0xFF2A55)
+        .setFooter({ text: `${member.guild.name.toUpperCase()} | INVITE SYSTEM` })
+        .setTimestamp();
+
+      await inviteChannel.send({ embeds: [inviteEmbed] }).catch(() => {});
+    }
+
+    // 👋 Welcome мессеж илгээх
+    const welcomeChannel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
+    if (!welcomeChannel) return;
 
     const welcomeEmbed = new EmbedBuilder()
       .setAuthor({
@@ -647,7 +750,7 @@ client.on('guildMemberAdd', async (member) => {
       .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
       .setImage(WELCOME_BANNER_URL)
       .setColor(0x00D2FF)
-      .setFooter({ text: `Гишүүн #${member.guild.memberCount}` })
+      .setFooter({ text: `Гишүүн #${totalMembers}` })
       .setTimestamp();
 
     const buttonsRow = new ActionRowBuilder().addComponents(
@@ -665,13 +768,13 @@ client.on('guildMemberAdd', async (member) => {
         .setURL(`https://discord.com/channels/${member.guild.id}/${FIND_CLAN_CHANNEL_ID}`)
     );
 
-    await channel.send({
+    await welcomeChannel.send({
       content: `${member}`,
       embeds: [welcomeEmbed],
       components: [buttonsRow]
     });
   } catch (err) {
-    console.error('Welcome илгээхэд алдаа гарлаа:', err);
+    console.error('guildMemberAdd дээр алдаа гарлаа:', err);
   }
 });
 
