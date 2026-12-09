@@ -53,31 +53,32 @@ const TICKET_BANNER_URL =
 
 const RULES_BANNER_URL = WELCOME_BANNER_URL;
 const INVITE_BANNER_URL = WELCOME_BANNER_URL;
+const LEADERBOARD_BANNER_URL = WELCOME_BANNER_URL;
 
 const RULES_AUTO_DELETE_MS = 10 * 60 * 1000; // 10 минут
 
 const RULES_CONTENT = {
   server_discord: {
-    title: '⚔️ 1 · SERVER & DISCORD ЖУРАМ',
+    title: '⚔️ 1 · SERVER & DISCORD ДҮРЭМ',
     color: 0x00D2FF,
     description:
-      'Нийтийн уур амьсгалыг цэвэр байлгах үндсэн шаардлагууд:\n\n' +
-      '**01.** Бусдын хувийн орон зай, нэр хүндэд хүндэтгэлтэй ханд.\n' +
-      '**02.** Хууль бус нэмэлт хэрэгсэл, хууран мэхлэлт, эвдрэл үүсгэх үйлдлийг хориглоно.\n' +
-      '**03.** Зөвшөөрөлгүй сурталчилгаа, спам болон илүү холбоос бүү түгээ.\n' +
-      '**04.** Voice болон текст сувагт хэт чанга дуу чимээ, зохисгүй контент гаргахгүй байх.\n' +
-      '**05.** Тэмцээн, уулзалт болон кланы явцад шийдвэрийг хүлээн зөвшөөрч маргаан бүү өдөө.'
+      'DRAX хамт олны тоглоомын сервер болон Discord орчинд бүх гишүүдийн дагаж мөрдөх үндсэн журам:\n\n' +
+      '**01. Хүндэтгэл ба соёлтой харилцаа:** Бусад тоглогч, гишүүд болон багийнхны нэр төр, хувийн орон зайд хүндэтгэлтэй хандаж, ялгаварлан гадуурхах, хэт доромжлох, хувийн мэдээлэл ил болгох үйлдлийг хатуу хориглоно.\n\n' +
+      '**02. Шударга тоглолт ба зөвшөөрөлгүй нэмэлт:** Тоглоомын явцад давуу тал олгох гаднын програм, хууран мэхлэлт, алдаа ашиглах (bug abuse) болон серверийн хэвийн ажиллагаанд саад учруулах аливаа оролдлого шууд хариуцлага хүлээлгэнэ.\n\n' +
+      '**03. Сурталчилгаа, спам ба холбоос:** Зөвшөөрөлгүй өөр сервер, бүлэг, суваг эсвэл худалдааны сурталчилгаа оруулах, эможи/мессеж спам хийх, сэжигтэй эсвэл хортой холбоос илгээхийг хориглоно.\n\n' +
+      '**04. Дуу хоолой ба сувгийн зохистой хэрэглээ:** Voice өрөөнүүдэд чанга чимээ гаргах, зориуд дуу чимээ тавих, суваг хооронд зорилгогүй үсэрч бусдад саад болохгүй байх; текст сувгуудыг тус тусын зориулалтаар нь ашиглана.\n\n' +
+      '**05. Маргаан ба шийдвэр хүлээн зөвшөөрөх:** Тэмцээн, кланы арга хэмжээ болон серверийн маргааны үед олон нийтийн сувагт хэрүүл өдөөхгүй, шаардлагатай бол баримт нотолгоогоо бүрдүүлэн `#ticket` сувгаар албан ёсоор хандана.'
   },
   staff: {
     title: '🛡️ 2 · STAFF БАГИЙН ЖУРАМ',
     color: 0x38BDF8,
     description:
-      'Хяналт ба зохицуулалтын багийн гишүүдийн баримтлах зарчим:\n\n' +
-      '**01.** Бүх гишүүнд ижил тэгш, баримт нотолгоонд тулгуурлаж ханд.\n' +
-      '**02.** Эрх мэдлээ хувийн ашиг сонирхол болон маргаанд ашиглахыг хориглоно.\n' +
-      '**03.** Ticket болон гомдлыг аль болох хурдан, ойлгомжтой шийдвэрлэнэ.\n' +
-      '**04.** Дотоод мэдээлэл, хэлэлцүүлэг болон зөрчлийн бүртгэлийг гадагш задруулахгүй.\n' +
-      '**05.** Шалгалтын явцад дүрэм зөрчсөн тохиолдолд эрх шат дараалан эргэн харагдана.'
+      'Серверийн хяналт, зохицуулалт болон дэмжлэгийн багийн гишүүдийн мөрдөх албан ёсны зарчим:\n\n' +
+      '**01. Тэгш байдал ба баримт нотолгоо:** Шийдвэр гаргахдаа танил тал, хувийн үзэмжээр бус бодит баримт, лог болон дүрэмд үндэслэж бүх гишүүнд ижил тэгш хандана.\n\n' +
+      '**02. Эрх мэдлийг зүй бусаар ашиглахгүй байх:** Kick, ban, mute, move эсвэл суваг удирдах эрхийг зөвхөн журам сахиулах зорилгоор хэрэглэх бөгөөд хувийн маргаан, өшөө авалт, тоглоомын давуу талд ашиглахыг хориглоно.\n\n' +
+      '**03. Ticket ба хүсэлтийг хариуцлагатай шийдвэрлэх:** Хэрэглэгчийн ирүүлсэн ban тайлах, эрх авах, стат болон санал хүсэлтийг хүлээж авсан бол эелдэг, тодорхой, шат дараатайгаар хариу өгч шийдвэрлэнэ.\n\n' +
+      '**04. Нууцлал ба дотоод мэдээллийн аюулгүй байдал:** Staff чат, админ хэлэлцүүлэг, зөрчлийн бүртгэл болон хэрэглэгчийн хувийн мэдээллийг гуравдагч этгээд эсвэл нийтийн сувагт задруулахгүй.\n\n' +
+      '**05. Үүрэг хариуцлага ба эрхийн хяналт:** Идэвхгүй байх, дүрэм зөрчих эсвэл багийн итгэлийг алдах тохиолдолд тухайн гишүүний Staff эрхийг түр түдгэлзүүлэх эсвэл цуцлах хүртэл арга хэмжээ авна.'
   }
 };
 
@@ -105,6 +106,19 @@ function recordUniqueInvite(guildId, inviterId, invitedMemberId) {
   const invitedSet = guildMap.get(inviterId);
   invitedSet.add(invitedMemberId);
   return invitedSet.size;
+}
+
+function getTopInviters(guildId, limit = 10) {
+  const guildMap = getGuildUniqueInviteMap(guildId);
+  const rows = [];
+  guildMap.forEach((invitedSet, inviterId) => {
+    const count = invitedSet.size;
+    if (count > 0) {
+      rows.push({ inviterId, count });
+    }
+  });
+  rows.sort((a, b) => b.count - a.count);
+  return rows.slice(0, limit);
 }
 
 async function cacheGuildInvites(guild) {
@@ -140,12 +154,51 @@ client.on('inviteDelete', async (invite) => {
   await cacheGuildInvites(invite.guild);
 });
 
-// 3. Командууд (!ping, !ticket-panel, !rules-panel)
+// 3. Командууд (!ping, !ticket-panel, !rules-panel, !leaderboard)
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
   if (message.content === '!ping') {
     return message.reply('Pong! Бот идэвхтэй ажиллаж байна.');
+  }
+
+  // 🏆 Top 10 Invite Leaderboard
+  if (message.content.toLowerCase() === '!leaderboard') {
+    if (!message.guild) return;
+
+    const topList = getTopInviters(message.guild.id, 10);
+    const medals = ['🥇', '🥈', '🥉'];
+
+    let descriptionText = '';
+    if (topList.length === 0) {
+      descriptionText = 'Одоогоор бүртгэгдсэн урилгын мэдээлэл алга байна.\nШинэ гишүүн уригдах үед жагсаалт автоматаар шинэчлэгдэнэ.';
+    } else {
+      const lines = await Promise.all(
+        topList.map(async (entry, idx) => {
+          const rankPrefix = medals[idx] || `**${idx + 1}.**`;
+          const member =
+            message.guild.members.cache.get(entry.inviterId) ||
+            (await message.guild.members.fetch(entry.inviterId).catch(() => null));
+          const userLabel = member ? `${member}` : `<@${entry.inviterId}>`;
+          return `${rankPrefix} ${userLabel} — **${entry.count}** хүн`;
+        })
+      );
+      descriptionText = lines.join('\n\n');
+    }
+
+    const lbEmbed = new EmbedBuilder()
+      .setAuthor({
+        name: `${message.guild.name.toUpperCase()} · TOP INVITERS`,
+        iconURL: message.guild.iconURL({ dynamic: true }) || undefined
+      })
+      .setTitle('🏆 TOP 10 УРИЛГЫН ЖАГСААЛТ')
+      .setDescription(descriptionText)
+      .setImage(LEADERBOARD_BANNER_URL)
+      .setColor(0x00D2FF)
+      .setFooter({ text: 'DRAX · Нэг уригдсан хүнийг 1 удаа тоолно' })
+      .setTimestamp();
+
+    return message.channel.send({ embeds: [lbEmbed] });
   }
 
   // 📜 Rules самбар
