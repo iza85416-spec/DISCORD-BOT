@@ -51,14 +51,42 @@ const WELCOME_BANNER_URL =
 const TICKET_BANNER_URL =
   'https://cdn.discordapp.com/attachments/1579468172044542124/1579697410131628152/1796699594424.jpg?ex=6b18c75b&is=6b1775db&hm=add9518d835b6fa99e8cf349b2710df20d9c0262a0d8091f66c9522917e30a43&';
 
+const RULES_BANNER_URL = WELCOME_BANNER_URL;
 const INVITE_BANNER_URL = WELCOME_BANNER_URL;
+
+const RULES_AUTO_DELETE_MS = 10 * 60 * 1000; // 10 минут
+
+const RULES_CONTENT = {
+  server_discord: {
+    title: '⚔️ 1 · SERVER & DISCORD ЖУРАМ',
+    color: 0x00D2FF,
+    description:
+      'Нийтийн уур амьсгалыг цэвэр байлгах үндсэн шаардлагууд:\n\n' +
+      '**01.** Бусдын хувийн орон зай, нэр хүндэд хүндэтгэлтэй ханд.\n' +
+      '**02.** Хууль бус нэмэлт хэрэгсэл, хууран мэхлэлт, эвдрэл үүсгэх үйлдлийг хориглоно.\n' +
+      '**03.** Зөвшөөрөлгүй сурталчилгаа, спам болон илүү холбоос бүү түгээ.\n' +
+      '**04.** Voice болон текст сувагт хэт чанга дуу чимээ, зохисгүй контент гаргахгүй байх.\n' +
+      '**05.** Тэмцээн, уулзалт болон кланы явцад шийдвэрийг хүлээн зөвшөөрч маргаан бүү өдөө.'
+  },
+  staff: {
+    title: '🛡️ 2 · STAFF БАГИЙН ЖУРАМ',
+    color: 0x38BDF8,
+    description:
+      'Хяналт ба зохицуулалтын багийн гишүүдийн баримтлах зарчим:\n\n' +
+      '**01.** Бүх гишүүнд ижил тэгш, баримт нотолгоонд тулгуурлаж ханд.\n' +
+      '**02.** Эрх мэдлээ хувийн ашиг сонирхол болон маргаанд ашиглахыг хориглоно.\n' +
+      '**03.** Ticket болон гомдлыг аль болох хурдан, ойлгомжтой шийдвэрлэнэ.\n' +
+      '**04.** Дотоод мэдээлэл, хэлэлцүүлэг болон зөрчлийн бүртгэлийг гадагш задруулахгүй.\n' +
+      '**05.** Шалгалтын явцад дүрэм зөрчсөн тохиолдолд эрх шат дараалан эргэн харагдана.'
+  }
+};
 
 const pendingSelections = new Map();
 // tempVoiceChannels: voiceChannelId -> ownerUserId
 const tempVoiceChannels = new Map();
 // invitesCache: guildId -> Map(code -> { uses, inviterId })
 const invitesCache = new Map();
-// uniqueInvites: guildId -> Map(inviterId -> Set(invitedMemberId)) (1 хүнийг зөвхөн 1 удаа тоолно)
+// uniqueInvites: guildId -> Map(inviterId -> Set(invitedMemberId))
 const uniqueInvites = new Map();
 
 function getGuildUniqueInviteMap(guildId) {
@@ -112,12 +140,56 @@ client.on('inviteDelete', async (invite) => {
   await cacheGuildInvites(invite.guild);
 });
 
-// 3. Командууд (!ping, !ticket-panel)
+// 3. Командууд (!ping, !ticket-panel, !rules-panel)
 client.on('messageCreate', async (message) => {
   if (message.author.bot) return;
 
   if (message.content === '!ping') {
     return message.reply('Pong! Бот идэвхтэй ажиллаж байна.');
+  }
+
+  // 📜 Rules самбар
+  if (message.content === '!rules-panel') {
+    if (!message.member.permissions.has(PermissionsBitField.Flags.Administrator)) {
+      return message.reply('Зөвхөн Админ энэ самбарыг байрлуулах эрхтэй.');
+    }
+
+    const rulesPanelEmbed = new EmbedBuilder()
+      .setTitle('📌 DRAX · ДҮРЭМ БА ЖУРАМ')
+      .setDescription(
+        'Танилцах дүрмийн ангиллаа доорх цэснээс сонгоно уу.\n' +
+        'Сонгомогц дүрмийн дэлгэрэнгүй гарч ирэх ба **10 минутын дараа** автоматаар устна.\n\n' +
+        '**1.** `SERVER, DISCORD` — Нийтийн ба серверийн журам\n' +
+        '**2.** `STAFF` — Зохицуулагч багийн журам'
+      )
+      .setImage(RULES_BANNER_URL)
+      .setColor(0x00D2FF)
+      .setFooter({ text: 'DRAX · Дүрмийн цэс (10 мин дараа устна)' });
+
+    const rulesSelectMenu = new StringSelectMenuBuilder()
+      .setCustomId('select_rules_category')
+      .setPlaceholder('Дүрмийн төрлөө сонгоно уу...')
+      .addOptions([
+        {
+          label: 'SERVER, DISCORD',
+          description: '1 · Сервер болон Discord дүрэм',
+          value: 'server_discord',
+          emoji: '1️⃣'
+        },
+        {
+          label: 'STAFF',
+          description: '2 · Staff багийн журам',
+          value: 'staff',
+          emoji: '2️⃣'
+        }
+      ]);
+
+    const row = new ActionRowBuilder().addComponents(rulesSelectMenu);
+
+    return message.channel.send({
+      embeds: [rulesPanelEmbed],
+      components: [row]
+    });
   }
 
   // 🎫 Ticket самбар
@@ -181,7 +253,6 @@ client.on('messageCreate', async (message) => {
 // 4. Join-to-Create Voice & Auto-Delete
 client.on('voiceStateUpdate', async (oldState, newState) => {
   try {
-    // А. Шинэ voice суваг үүсгэх
     if (
       CREATE_VOICE_CHANNEL_ID &&
       newState.channelId === CREATE_VOICE_CHANNEL_ID &&
@@ -245,7 +316,6 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
       }).catch(() => {});
     }
 
-    // Б. Хүн гарах үед хоосон болсон түр зуурын voice сувгийг устгах
     if (oldState.channelId && oldState.channelId !== newState.channelId) {
       const leftChannelId = oldState.channelId;
       if (tempVoiceChannels.has(leftChannelId)) {
@@ -261,7 +331,6 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
   }
 });
 
-// Helper: Зөвхөн өрөө үүсгэсэн эзэн эсвэл Админ эсэхийг шалгах
 function canManageTempVoice(interaction, channelId) {
   const ownerId = tempVoiceChannels.get(channelId);
   const isOwner = ownerId === interaction.user.id;
@@ -269,8 +338,35 @@ function canManageTempVoice(interaction, channelId) {
   return isOwner || isAdmin;
 }
 
-// 5. Interaction Handling (Voice Controls + Ticket System)
+// 5. Interaction Handling (Rules + Voice Controls + Ticket System)
 client.on('interactionCreate', async (interaction) => {
+  // 📜 Rules төрөл сонгох -> 10 минутын дараа өөрөө устна
+  if (interaction.isStringSelectMenu() && interaction.customId === 'select_rules_category') {
+    const selectedKey = interaction.values[0];
+    const ruleData = RULES_CONTENT[selectedKey];
+    if (!ruleData) return;
+
+    const ruleEmbed = new EmbedBuilder()
+      .setTitle(ruleData.title)
+      .setDescription(ruleData.description)
+      .setColor(ruleData.color)
+      .setFooter({ text: 'Энэ мессеж 10 минутын дараа автоматаар устна' })
+      .setTimestamp();
+
+    const replyMsg = await interaction.reply({
+      content: `${interaction.user}`,
+      embeds: [ruleEmbed],
+      fetchReply: true
+    });
+
+    setTimeout(async () => {
+      if (!replyMsg) return;
+      await replyMsg.delete().catch(() => {});
+    }, RULES_AUTO_DELETE_MS);
+
+    return;
+  }
+
   // 🎛️ Voice өрөөний товчлуурууд
   if (
     interaction.isButton() &&
@@ -672,7 +768,6 @@ function buildTicketModal(customId, title) {
 // 6. Welcome, Auto Role & Unique Invite Tracker (Шинэ гишүүн орж ирэхэд)
 client.on('guildMemberAdd', async (member) => {
   try {
-    // 🎖️ Auto Role ("Member" нэрээр хайж өгөх)
     if (AUTO_ROLE_NAME) {
       const role = member.guild.roles.cache.find(
         (r) => r.name.toLowerCase() === AUTO_ROLE_NAME.toLowerCase()
@@ -684,7 +779,6 @@ client.on('guildMemberAdd', async (member) => {
       }
     }
 
-    // 📨 Invite хэн урьсныг тодорхойлох & давхардахгүйгээр (1 хүн = 1) тоолох
     let inviterUser = null;
     let uniqueInviteCount = null;
 
@@ -720,7 +814,6 @@ client.on('guildMemberAdd', async (member) => {
 
     const totalMembers = member.guild.memberCount;
 
-    // 📨 Invite Tracker мессеж илгээх
     const inviteTargetChannelId = INVITES_CHANNEL_ID || WELCOME_CHANNEL_ID;
     const inviteChannel = await member.guild.channels.fetch(inviteTargetChannelId).catch(() => null);
     if (inviteChannel) {
@@ -745,7 +838,6 @@ client.on('guildMemberAdd', async (member) => {
       await inviteChannel.send({ embeds: [inviteEmbed] }).catch(() => {});
     }
 
-    // 👋 Welcome мессеж илгээх
     const welcomeChannel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
     if (!welcomeChannel) return;
 
