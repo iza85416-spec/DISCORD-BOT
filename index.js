@@ -58,6 +58,26 @@ const pendingSelections = new Map();
 const tempVoiceChannels = new Map();
 // invitesCache: guildId -> Map(code -> { uses, inviterId })
 const invitesCache = new Map();
+// uniqueInvites: guildId -> Map(inviterId -> Set(invitedMemberId)) (1 хүнийг зөвхөн 1 удаа тоолно)
+const uniqueInvites = new Map();
+
+function getGuildUniqueInviteMap(guildId) {
+  if (!uniqueInvites.has(guildId)) {
+    uniqueInvites.set(guildId, new Map());
+  }
+  return uniqueInvites.get(guildId);
+}
+
+function recordUniqueInvite(guildId, inviterId, invitedMemberId) {
+  if (!inviterId || !invitedMemberId || inviterId === invitedMemberId) return 0;
+  const guildMap = getGuildUniqueInviteMap(guildId);
+  if (!guildMap.has(inviterId)) {
+    guildMap.set(inviterId, new Set());
+  }
+  const invitedSet = guildMap.get(inviterId);
+  invitedSet.add(invitedMemberId);
+  return invitedSet.size;
+}
 
 async function cacheGuildInvites(guild) {
   try {
@@ -109,15 +129,14 @@ client.on('messageCreate', async (message) => {
     const panelEmbed = new EmbedBuilder()
       .setTitle('🔹 Дэмжлэг ба Хүсэлтийн Төв')
       .setDescription(
-        'Доорх цэснээс өөрийн хүсэлтийн ангиллыг сонгоно уу.\n' +
-        'Сонгосны дараа маягтыг бөглөж илгээснээр таны хувийн **Ticket** суваг нээгдэнэ.\n\n' +
-        '🔓 **Ban цуцлах хүсэлт** — Тоглоомын сервер дээрх хоригийг шалгуулах\n' +
-        '🛡️ **Эрх авах / Сурталчилгаа** — Админ болон тусгай эрхийн хүсэлт\n' +
-        '📊 **Стат / Reset хүсэлт** — Тоглоомын үзүүлэлт засах эсвэл тэглэх хүсэлт\n' +
-        '💡 **Санал, гомдол** — Тоглоом болон Discord сервертэй холбоотой санал'
+        'Хүсэлтийн төрлөө доорх цэснээс сонгоод маягтаа бөглөнө үү.\n\n' +
+        '🔓 **Ban цуцлах** — Серверийн хориг шалгуулах\n' +
+        '🛡️ **Эрх авах** — Админ болон тусгай эрхийн хүсэлт\n' +
+        '📊 **EXP / KD / Reset** — Үзүүлэлт засах эсвэл тэглэх\n' +
+        '💬 **Санал хүсэлт** — Тоглоом болон серверийн санал'
       )
       .setImage(TICKET_BANNER_URL)
-      .setFooter({ text: 'Нэг хэрэглэгч зөвхөн 1 нээлттэй ticket үүсгэх боломжтой' })
+      .setFooter({ text: 'Нэг хэрэглэгч 1 нээлттэй ticket үүсгэнэ' })
       .setColor(0x00D2FF);
 
     const categoryMenu = new StringSelectMenuBuilder()
@@ -199,8 +218,8 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
         .setTitle('🎛️ Voice Өрөөний Удирдлага')
         .setDescription(
           `Эзэмшигч: ${member}\n` +
-          'Зөвхөн өрөө үүсгэсэн эзэн доорх товчоор өрөөний **нэр**, **хүний тоо**, мөн өрөөнд байгаа **хүнийг гаргах** үйлдлийг хийнэ.\n' +
-          '*(Хүн байхгүй болоход өрөө автоматаар устна.)*'
+          'Зөвхөн өрөө нээсэн эзэн **нэр**, **хүний тоо** болон **хүн гаргах** товчийг ашиглана.\n' +
+          '*(Хүн гармагц өрөө автоматаар устна.)*'
         )
         .setColor(0x00D2FF);
 
@@ -650,7 +669,7 @@ function buildTicketModal(customId, title) {
   return modal;
 }
 
-// 6. Welcome, Auto Role & Invite Tracker (Шинэ гишүүн орж ирэхэд)
+// 6. Welcome, Auto Role & Unique Invite Tracker (Шинэ гишүүн орж ирэхэд)
 client.on('guildMemberAdd', async (member) => {
   try {
     // 🎖️ Auto Role ("Member" нэрээр хайж өгөх)
@@ -665,9 +684,9 @@ client.on('guildMemberAdd', async (member) => {
       }
     }
 
-    // 📨 Invite хэн урьсныг тодорхойлох
+    // 📨 Invite хэн урьсныг тодорхойлох & давхардахгүйгээр (1 хүн = 1) тоолох
     let inviterUser = null;
-    let inviterTotalUses = null;
+    let uniqueInviteCount = null;
 
     try {
       const oldInvites = invitesCache.get(member.guild.id) || new Map();
@@ -682,7 +701,6 @@ client.on('guildMemberAdd', async (member) => {
         }
       });
 
-      // Cache-ийг шинэчлэх
       const updatedMap = new Map();
       currentInvites.forEach((inv) => {
         updatedMap.set(inv.code, {
@@ -694,13 +712,7 @@ client.on('guildMemberAdd', async (member) => {
 
       if (usedInvite && usedInvite.inviter) {
         inviterUser = usedInvite.inviter;
-        let total = 0;
-        currentInvites.forEach((inv) => {
-          if (inv.inviter && inv.inviter.id === inviterUser.id) {
-            total += inv.uses || 0;
-          }
-        });
-        inviterTotalUses = total;
+        uniqueInviteCount = recordUniqueInvite(member.guild.id, inviterUser.id, member.id);
       }
     } catch (invErr) {
       console.error('Invite шалгахад алдаа:', invErr.message);
@@ -714,18 +726,20 @@ client.on('guildMemberAdd', async (member) => {
     if (inviteChannel) {
       const inviteEmbed = new EmbedBuilder()
         .setAuthor({
-          name: `${member.guild.name.toUpperCase()} | INVITE TRACKER`,
+          name: `${member.guild.name.toUpperCase()} · INVITE LOG`,
           iconURL: member.guild.iconURL({ dynamic: true }) || undefined
         })
+        .setTitle('✨ Шинэ гишүүн нэгдлээ')
         .setDescription(
-          `**Шинэ гишүүн:** ${member}\n\n` +
-          `**Таныг урьсан:** ${inviterUser ? `${inviterUser}` : '`Тодорхойгүй`'}\n\n` +
-          `**Нийт урьсан хүн:** ${inviterTotalUses !== null ? `\`${inviterTotalUses}\`` : '`Тодорхойгүй`'}\n\n` +
-          `**Серверийн нийт гишүүн:** \`${totalMembers}\``
+          `👤 **Шинэ гишүүн:** ${member}\n` +
+          `🎟️ **Урьсан гишүүн:** ${inviterUser ? `${inviterUser}` : '`Тодорхойгүй`'}\n` +
+          `🏆 **Урьсан хүний тоо:** ${uniqueInviteCount !== null ? `\`${uniqueInviteCount}\`` : '`Тодорхойгүй`'}\n` +
+          `👥 **Нийт гишүүн:** \`${totalMembers}\``
         )
+        .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
         .setImage(INVITE_BANNER_URL)
-        .setColor(0xFF2A55)
-        .setFooter({ text: `${member.guild.name.toUpperCase()} | INVITE SYSTEM` })
+        .setColor(0x00D2FF)
+        .setFooter({ text: 'DRAX · Нэг хүнийг 1 удаа тоолно' })
         .setTimestamp();
 
       await inviteChannel.send({ embeds: [inviteEmbed] }).catch(() => {});
@@ -740,17 +754,17 @@ client.on('guildMemberAdd', async (member) => {
         name: member.guild.name,
         iconURL: member.guild.iconURL({ dynamic: true }) || undefined
       })
-      .setTitle(`${member.user.username}, тавтай морил!`)
+      .setTitle(`Тавтай морил, ${member.user.username}!`)
       .setDescription(
-        '**DRAX** community-д нэгдсэнд баярлалаа.\n\n' +
-        `• **Дүрэм:** <#${RULES_CHANNEL_ID}>\n` +
-        `• **Клан олох:** <#${FIND_CLAN_CHANNEL_ID}>\n` +
-        `• **Тусламж:** <#${TICKET_CHANNEL_ID}>`
+        '**DRAX** серверт нэгдсэнд баярлалаа.\n\n' +
+        `📜 **Дүрэм:** <#${RULES_CHANNEL_ID}>\n` +
+        `⚔️ **Клан олох:** <#${FIND_CLAN_CHANNEL_ID}>\n` +
+        `🎫 **Тусламж:** <#${TICKET_CHANNEL_ID}>`
       )
       .setThumbnail(member.user.displayAvatarURL({ dynamic: true, size: 256 }))
       .setImage(WELCOME_BANNER_URL)
       .setColor(0x00D2FF)
-      .setFooter({ text: `Гишүүн #${totalMembers}` })
+      .setFooter({ text: `DRAX · Гишүүн #${totalMembers}` })
       .setTimestamp();
 
     const buttonsRow = new ActionRowBuilder().addComponents(
